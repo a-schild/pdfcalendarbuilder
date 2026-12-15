@@ -4,9 +4,9 @@
     "description": "PDF month calendar generator",
     "keywords": ["pdf", "calendar"],
     "homepage": "https://github.com/a-schild/pdfcalendarbuilder",
-    "time": "2026-02-10",
+    "time": "2026-12-15",
     "license": "Apache-2.0",
-	"version": "1.0.16",
+	"version": "2.0.0",
     "authors": [
         {
             "name": "André Schild",
@@ -16,11 +16,17 @@
         }],
     "require": {
         "php": "^8.2",
-        "tecnickcom/tcpdf": "^6.10.1"
+        "tecnickcom/tcpdf": "^7.0.33"
     },
     "require-dev": {
         "codeception/codeception": "^5.0",
         "codeception/module-asserts": "^3.0"
+    },
+    "scripts": {
+        "build-fonts": "@php tools/build-fonts.php",
+        "post-install-cmd": ["@build-fonts"],
+        "post-update-cmd": ["@build-fonts"],
+        "test": "codecept run unit"
     },
     "autoload": {
            "psr-4": {"aschild\\": "src/"}

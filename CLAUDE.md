@@ -9,8 +9,11 @@ PDFCalendarBuilder is a PHP library (`a-schild/pdfcalendarbuilder`) that generat
 ## Build & Test Commands
 
 ```bash
-# Install dependencies
+# Install dependencies (post-install script also builds the TCPDF 7 font assets)
 composer install
+
+# Rebuild TCPDF font assets manually (needed after composer replaces vendor/tecnickcom/tc-lib-pdf-font)
+composer build-fonts
 
 # Run all unit tests
 ./vendor/bin/codecept run unit
@@ -26,6 +29,8 @@ Note: Codeception's `run unit <path>` syntax does not work for specifying test f
 
 There is no linter or static analysis configured.
 
+The locked dev dependencies (phpunit 13, symfony 8) need PHP 8.4+, even though the library itself supports PHP 8.2+.
+
 ## Architecture
 
 Three classes in `src/PDFCalendarBuilder/`, namespace `aschild\PDFCalendarBuilder`:
@@ -40,7 +45,7 @@ Three classes in `src/PDFCalendarBuilder/`, namespace `aschild\PDFCalendarBuilde
 
 The calendar uses a transaction-based layout optimization in `buildCalendar()`:
 
-1. Draw grid with uniform row heights
+1. Draw grid with uniform row heights, then the entries, then the day numbers (`drawDayNumbers()`, last so they stay on top)
 2. `checkContentInsideDayBoxes()` detects overflow
 3. If overflow and `resizeRowHeightsIfNeeded` is enabled: `adaptRowHeights()` redistributes space from minimal-height rows to overflowing ones (recursive, uses epsilon 0.0001 for float comparison)
 4. If still overflowing and `shrinkFontSizeIfNeeded` is enabled: reduce event font by 95% (`shrinkFontSizeFactor`) and retry
@@ -61,6 +66,7 @@ Categories are rendered at the bottom of the page via `printCategories()`. When 
 - `setPrintEndTime(bool)` — Show end times on entries
 - `setResizeRowHeightsIfNeeded(bool)` — Allow row height redistribution to fit content
 - `setShrinkFontSizeIfNeeded(bool)` — Allow font size reduction to fit content
+- `setMaxEntriesPerDay(int)` / `setMoreEntriesText(string)` — Draw at most N entries per day (default 100), then a "More..." box (applied in `drawGridWithEntries()`, after day-spanner expansion and sorting)
 
 ## Key Conventions
 
@@ -69,6 +75,6 @@ Categories are rendered at the bottom of the page via `printCategories()`. When 
 - Tests use Codeception (`Codeception\Test\Unit`) with PHPUnit assertions
 - Test output goes to `tests/_output/`
 - Dev dependencies: `codeception/codeception ^5.0`, `codeception/module-asserts ^3.0`
-- Single production dependency: `tecnickcom/tcpdf ^6.10.1`
+- Single production dependency: `tecnickcom/tcpdf ^7.0.33` (TCPDF 7 = legacy API shim over tc-lib-pdf). Font assets are not shipped: they are generated into `vendor/tecnickcom/tc-lib-pdf-font/target/fonts/` by `tools/build-fonts.php`; missing fonts show up as `unable to read file: helvetica.json`
 - Week start is configurable: 0=Sunday (default), 1=Monday
 - Colors can be specified as named colors (e.g., "red") or HTML hex (e.g., "#ff0000")

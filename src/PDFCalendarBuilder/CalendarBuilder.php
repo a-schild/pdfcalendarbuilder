@@ -89,6 +89,8 @@ class CalendarBuilder {
     private $weekday_of_first;
     private $overriddenGridHeight = null; // Override the calculated grid height
     private $categories = array(); // Array holding the categories for legend
+    private $maxEntriesPerDay = 100; // Max entries drawn per day, the rest is replaced by a "More..." box
+    private $moreEntriesText = 'More...'; // Text of the box shown when entries were left out
 
     /**
      * Create monthly calendar for the given month&year
@@ -231,29 +233,39 @@ class CalendarBuilder {
             }
         }
 
-        /* Render the day numbers */
-        $this->pdf->SetTextColor(200, 200, 200);
+        /* Compute the position of each day box (numbers are drawn later, on top of the entries) */
         $day = 1;
         $y_offset = $gridTop;
         for ($i = 1; $i <= $this->num_of_rows; $i++) {
+            $cellHeight = $this->rowHeights[$i];
             for ($j = 0; $j < 7; $j++) {
                 if (($i == 1 && $this->weekday_of_first <= $j) || ($i > 1 && $day <= $this->days_in_month)) {
                     $x_offset = $this->marginLeft + $this->cellWidth * $j;
                     $this->dayEntries[$day - 1]["X"] = $x_offset;
                     $this->dayEntries[$day - 1]["Y"] = $y_offset;
                     $this->dayEntries[$day - 1]["StartY"] = $y_offset;
-                    $cellHeight = $this->rowHeights[$i];
-                    $this->pdf->SetY($y_offset + $cellHeight - ($this->numberFontSize / 2));
-                    $this->pdf->SetX($x_offset);
-                    $this->pdf->SetFont($this->numberFont, 'B',
-                            $this->numberFontSize);
-                    $this->pdf->Cell($this->cellWidth, 1, $day, 0, 0, 'R');
+                    $this->dayEntries[$day - 1]["Height"] = $cellHeight;
                     $day++;
                 }
             }
             $y_offset += $cellHeight;
         }
         $this->gridIsDrawn = true;
+    }
+
+    /**
+     * Draw the day numbers in the lower right corner of each day box.
+     * Called after the entries are drawn, so the numbers stay visible on top of them.
+     */
+    protected function drawDayNumbers(): void {
+        $this->pdf->SetTextColor(200, 200, 200);
+        $this->pdf->SetFont($this->numberFont, 'B', $this->numberFontSize);
+        for ($day = 1; $day <= $this->days_in_month; $day++) {
+            $box = $this->dayEntries[$day - 1];
+            $this->pdf->SetY($box["StartY"] + $box["Height"] - ($this->numberFontSize / 2));
+            $this->pdf->SetX($box["X"]);
+            $this->pdf->Cell($this->cellWidth, 1, (string) $day, 0, 0, 'R');
+        }
     }
 
     public function addEntry(\DateTime $startDate, \DateTime $endDate, string $message,
@@ -360,11 +372,36 @@ class CalendarBuilder {
 
     protected function drawGridWithEntries(?array $newRowHeights): void {
         $this->drawGrid($newRowHeights);
-        foreach ($this->dayEntries as $days) {
-            foreach ($days["entries"] as $entry) {
+        foreach ($this->dayEntries as $dayIndex => $days) {
+            $entries = $days["entries"];
+            $hasMore = count($entries) > $this->maxEntriesPerDay;
+            if ($hasMore) {
+                $entries = array_slice($entries, 0, $this->maxEntriesPerDay);
+            }
+            foreach ($entries as $entry) {
                 $this->drawEntry($entry);
             }
+            if ($hasMore) {
+                $this->drawEntry($this->createMoreEntriesEntry($dayIndex + 1));
+            }
         }
+        $this->drawDayNumbers();
+    }
+
+    /**
+     * Build the "More..." box shown when a day has more than maxEntriesPerDay entries
+     *
+     * @param int $day day of the month (1..n)
+     * @return CalendarEntry
+     */
+    protected function createMoreEntriesEntry(int $day): CalendarEntry {
+        $date = new \DateTime();
+        $date->setDate((int) $this->year, (int) $this->month, $day)->setTime(0, 0, 0);
+        $entry = new CalendarEntry($date, null, $this->moreEntriesText,
+                ColorNames::html2rgb('#000000'), ColorNames::html2rgb('#ffffff'));
+        $entry->setHideStartTime(true);
+        $entry->setHideEndTime(true);
+        return $entry;
     }
 
     /**
@@ -673,8 +710,38 @@ class CalendarBuilder {
     }
 
     /**
+     * Limit the number of entries drawn per day (default 100).
+     * When a day has more entries, only the first $maxEntriesPerDay (sorted by start time)
+     * are drawn, followed by a box with the "More..." text.
+     *
+     * @param int $maxEntriesPerDay at least 1
+     * @return void
+     * @throws \InvalidArgumentException when $maxEntriesPerDay < 1
+     */
+    public function setMaxEntriesPerDay(int $maxEntriesPerDay): void {
+        if ($maxEntriesPerDay < 1) {
+            throw new \InvalidArgumentException('maxEntriesPerDay must be at least 1');
+        }
+        $this->maxEntriesPerDay = $maxEntriesPerDay;
+    }
+
+    public function getMaxEntriesPerDay(): int {
+        return $this->maxEntriesPerDay;
+    }
+
+    /**
+     * Text of the box shown when a day has more than maxEntriesPerDay entries
+     *
+     * @param string $moreEntriesText default "More..."
+     * @return void
+     */
+    public function setMoreEntriesText(string $moreEntriesText): void {
+        $this->moreEntriesText = $moreEntriesText;
+    }
+
+    /**
      * Check if all enries are in the correct row/heigth
-     * If some entries overflow the day box, we return false so the 
+     * If some entries overflow the day box, we return false so the
      * row heigths/font sizes etc. can be adapted
      * 
      * @return bool true when everything OK
